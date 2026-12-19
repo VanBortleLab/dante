@@ -26,30 +26,28 @@
 #' @export
 
 
-
 extract_characteristics <- function(x){
 
-  if(length(x) == 0 || all(is.na(x)))
-    return(data.frame())
+  x <- trimws(unlist(x))
+  x <- x[!is.na(x) & nzchar(x)]
 
-  vals <- strsplit(x, ": ")
+  # one empty row, so tmp$GSM <- id still works
+  if(length(x) == 0)
+    return(data.frame(row.names = 1))
 
-  keys <- sapply(vals, `[`, 1)
+  has_sep <- grepl(": ", x, fixed = TRUE)
 
-  values <- sapply(vals, function(y){
+  keys <- ifelse(has_sep,
+                 sub(": .*$", "", x, perl = TRUE),          # text before first ": "
+                 paste0("characteristic_", seq_along(x)))
 
-    if(length(y) >= 2)
-      paste(y[-1], collapse=": ")
-    else
-      ""
+  values <- ifelse(has_sep,
+                   sub("^.*?: ", "", x, perl = TRUE),       # text after first ": "
+                   x)
 
-  })
+  keys <- make.names(keys, unique = TRUE)
 
-  out <- as.data.frame(as.list(values),
-                       stringsAsFactors = FALSE)
-
-  names(out) <- make.names(keys)
-
-  out
-
+  as.data.frame(as.list(setNames(values, keys)),
+                stringsAsFactors = FALSE,
+                check.names = FALSE)
 }
