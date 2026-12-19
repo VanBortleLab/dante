@@ -56,6 +56,12 @@ To install the development version from GitHub:
 devtools::install_github("VanBortleLab/dante", auth_token = NULL)
 ```
 
+### Supporting packages you may need to install:
+```r
+if (!requireNamespace("BiocManager", quietly = TRUE)) {install.packages("BiocManager")}
+BiocManager::install("GEOquery")
+install.packages("dplyr")
+```
 # Downloading the metadata 
 
 'dante' allows downloading metadata for both single and multiple studies. 
