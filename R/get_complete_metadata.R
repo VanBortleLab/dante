@@ -47,45 +47,17 @@ get_complete_metadata <- function(gse_name){
   ## Download GEO
   ##########################################################
 
-  gse <- GEOquery::getGEO(gse_name,
-                GSEMatrix = FALSE)
+  gse <- GEOquery::getGEO(gse_name, GSEMatrix = FALSE)
 
-  ##########################################################
-  ## Extract SRP
-  ##########################################################
-
-  header <- GEOquery::Meta(gse)
-
+  header   <- GEOquery::Meta(gse)
   relation <- header$relation
-
-  srp <- sub(
-    ".*(SRP[0-9]+).*",
-    "\\1",
-    relation[grep("SRP", relation)]
-  )
-
-  if(length(srp) == 0)
-    stop("No SRP accession found.")
-
-  message("SRP = ", srp)
-
-  ##########################################################
-  ## Download RunInfo
-  ##########################################################
-
-  url <- paste0(
-    "https://trace.ncbi.nlm.nih.gov/Traces/sra-db-be/runinfo?acc=",
-    srp
-  )
-
-  runinfo <- data.table::fread(url)
 
   ##########################################################
   ## Get GSM IDs
   ##########################################################
 
   gsm_list <- GEOquery::GSMList(gse)
-  gsm_ids <- names(gsm_list)
+  gsm_ids  <- names(gsm_list)
 
   ##########################################################
   ## Basic GSM metadata
@@ -93,32 +65,15 @@ get_complete_metadata <- function(gse_name){
 
   gsm_meta <- lapply(gsm_ids, function(id){
 
-    gsm <- gsm_list[[id]]
-
-    md <- GEOquery::Meta(gsm)
+    md <- GEOquery::Meta(gsm_list[[id]])
 
     data.frame(
-
-      GSM = id,
-
-      title = ifelse(length(md$title)==0,
-                     NA,
-                     md$title),
-
-      source_name =
-        ifelse(length(md$source_name_ch1)==0,
-               NA,
-               md$source_name_ch1),
-
-      organism =
-        ifelse(length(md$organism_ch1)==0,
-               NA,
-               md$organism_ch1),
-
+      GSM         = id,
+      title       = if (length(md$title) == 0) NA_character_ else md$title[1],
+      source_name = if (length(md$source_name_ch1) == 0) NA_character_ else md$source_name_ch1[1],
+      organism    = if (length(md$organism_ch1) == 0) NA_character_ else md$organism_ch1[1],
       stringsAsFactors = FALSE
-
     )
-
   })
 
   gsm_meta <- dplyr::bind_rows(gsm_meta)
@@ -129,95 +84,76 @@ get_complete_metadata <- function(gse_name){
 
   char_df <- lapply(gsm_ids, function(id){
 
-    gsm <- gsm_list[[id]]
-
-    md <- GEOquery::Meta(gsm)
-
-    tmp <- extract_characteristics(
-      md$characteristics_ch1
-    )
-
+    md  <- GEOquery::Meta(gsm_list[[id]])
+    tmp <- extract_characteristics(md$characteristics_ch1)
     tmp$GSM <- id
-
     tmp
-
   })
 
   char_df <- dplyr::bind_rows(char_df)
 
   ##########################################################
-  ## Extract SRX accession
+  ## Extract SRX accession (one row per GSM)
   ##########################################################
 
   gsm_links <- lapply(gsm_ids, function(id){
 
-    gsm <- gsm_list[[id]]
-
-    md <- GEOquery::Meta(gsm)
-
+    md  <- GEOquery::Meta(gsm_list[[id]])
     rel <- md$relation
+    srx <- rel[grepl("SRX", rel)]
 
-    srx <- rel[grep("SRX", rel)]
-
-    if(length(srx)==0){
-
-      srx <- NA
-
-    }else{
-
-      srx <- sub(
-        ".*(SRX[0-9]+).*",
-        "\\1",
-        srx
-      )
-
+    srx <- if (length(srx) == 0) {
+      NA_character_
+    } else {
+      sub(".*(SRX[0-9]+).*", "\\1", srx[1])
     }
 
-    data.frame(
-
-      GSM = id,
-
-      SRX = srx,
-
-      stringsAsFactors = FALSE
-
-    )
-
+    data.frame(GSM = id, SRX = srx, stringsAsFactors = FALSE)
   })
 
   gsm_links <- dplyr::bind_rows(gsm_links)
 
   ##########################################################
+  ## Download RunInfo (SRP if available, otherwise per SRX)
+  ##########################################################
+
+  get_runinfo <- function(acc){
+    url <- paste0(
+      "https://trace.ncbi.nlm.nih.gov/Traces/sra-db-be/runinfo?acc=", acc
+    )
+    data.table::fread(url)
+  }
+
+  srp <- unique(sub(".*(SRP[0-9]+).*", "\\1",
+                    relation[grepl("SRP", relation)]))
+
+  if (length(srp) > 0) {
+
+    message("SRP = ", paste(srp, collapse = ", "))
+    runinfo <- dplyr::bind_rows(lapply(srp, get_runinfo))
+
+  } else {
+
+    message("No SRP found; falling back to per-SRX lookup")
+
+    srx_ids <- stats::na.omit(unique(gsm_links$SRX))
+
+    if (length(srx_ids) == 0)
+      stop("No SRP or SRX accessions found for ", gse_name,
+           ". The data may not be in SRA, or may not be released yet.")
+
+    runinfo <- dplyr::bind_rows(lapply(srx_ids, get_runinfo))
+  }
+
+  ##########################################################
   ## Merge everything
   ##########################################################
 
-  metadata <-
-
-    runinfo %>%
-
-    dplyr::rename(
-
-      SRR = Run,
-
-      SRX = Experiment
-
-    ) %>%
-
-    dplyr::left_join(
-      gsm_links,
-      by="SRX"
-    ) %>%
-
-    dplyr::left_join(
-      gsm_meta,
-      by="GSM"
-    ) %>%
-
-    dplyr::left_join(
-      char_df,
-      by="GSM"
-    )
+  metadata <- runinfo %>%
+    dplyr::rename(SRR = Run, SRX = Experiment) %>%
+    dplyr::left_join(gsm_links, by = "SRX") %>%
+    dplyr::left_join(gsm_meta,  by = "GSM") %>%
+    dplyr::left_join(char_df,   by = "GSM")
 
   metadata
-
 }
