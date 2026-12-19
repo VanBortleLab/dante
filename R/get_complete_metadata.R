@@ -41,29 +41,29 @@
 get_complete_metadata <- function(gse_name){
 
   message("---------------------------------------")
-  message("Downloading ", gse_name)
+  message("Downloading ", gse_name)                         # prints progress to the console
 
   ##########################################################
   ## Download GEO
   ##########################################################
 
-  gse <- GEOquery::getGEO(gse_name, GSEMatrix = FALSE)
+  gse <- GEOquery::getGEO(gse_name, GSEMatrix = FALSE)      # getGEO downloads the series' SOFT file. 
 
-  header   <- GEOquery::Meta(gse)
+  header   <- GEOquery::Meta(gse)                           # series-level metadata as a named list
   relation <- header$relation
 
   ##########################################################
   ## Get GSM IDs
   ##########################################################
 
-  gsm_list <- GEOquery::GSMList(gse)
+  gsm_list <- GEOquery::GSMList(gse)                        # list of all sample (GSM) objects
   gsm_ids  <- names(gsm_list)
 
   ##########################################################
   ## Basic GSM metadata
   ##########################################################
 
-  gsm_meta <- lapply(gsm_ids, function(id){
+  gsm_meta <- lapply(gsm_ids, function(id){                 # loop over every sample
 
     md <- GEOquery::Meta(gsm_list[[id]])
 
@@ -76,8 +76,7 @@ get_complete_metadata <- function(gse_name){
     )
   })
 
-  gsm_meta <- dplyr::bind_rows(gsm_meta)
-
+  gsm_meta <- dplyr::bind_rows(gsm_meta)                     # stack the per-sample rows into one table
   ##########################################################
   ## Characteristics
   ##########################################################
